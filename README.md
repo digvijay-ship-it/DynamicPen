@@ -42,8 +42,8 @@ A simple, lightweight Python application that allows you to draw directly on you
 
     | Key(s)                 | Action                      |
     | ---------------------- | --------------------------- |
-    | `Single Left Ctrl`     | Toggle drawing mode ON/OFF  |
-    | `Double Left Ctrl`     | Clear all drawings          |
+    | `Single Alt`           | Toggle drawing mode ON/OFF  |
+    | `Double Alt`           | Clear all drawings          |
     | `=` (Equals key)       | Increase pen size           |
     | `-` (Minus key)        | Decrease pen size           |
     | `R`                    | Change pen color to Red     |

@@ -3,14 +3,14 @@ import time
 from pynput import keyboard
 from PyQt5.QtWidgets import QApplication, QWidget
 from PyQt5.QtGui import QPainter, QPen, QColor, QBrush
-from PyQt5.QtCore import Qt, pyqtSignal, QObject
+from PyQt5.QtCore import Qt, pyqtSignal, QObject, QRect
 
 class SignalHelper(QObject):
     toggle_signal = pyqtSignal()
     clear_signal = pyqtSignal()
     size_up_signal = pyqtSignal()
     size_down_signal = pyqtSignal()
-    color_signal = pyqtSignal(object) # रंग बदलने के लिए सिग्नल
+    color_signal = pyqtSignal(object)
     exit_signal = pyqtSignal()
 
 class ScreenPen(QWidget):
@@ -19,12 +19,11 @@ class ScreenPen(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.setAttribute(Qt.WA_StaticContents)
         
         self.pen_active = False
-        self.lines = [] # हर लाइन अपना रंग स्टोर करेगी: [[points], color, width]
+        self.lines = [] 
         self.current_line = []
-        self.last_ctrl_time = 0
+        self.last_alt_time = 0  # अब हम Alt का टाइम ट्रैक करेंगे
         self.pen_width = 3
         self.current_color = QColor(255, 0, 0) # Default: Red
         
@@ -39,29 +38,36 @@ class ScreenPen(QWidget):
         self.listener = keyboard.Listener(on_press=self.on_press)
         self.listener.start()
         
-        self.setGeometry(QApplication.desktop().geometry())
+        # Giant Canvas for Multi-Monitor
+        total_rect = QRect()
+        for screen in QApplication.screens():
+            total_rect = total_rect.united(screen.geometry())
+        
+        self.setGeometry(total_rect)
         self.show()
 
     def on_press(self, key):
         try:
-            if key == keyboard.Key.ctrl_l:
+            # 🔥 ALL-ALT LOGIC: Single for Toggle, Double for Clear
+            if key == keyboard.Key.alt_l or key == keyboard.Key.alt_r:
                 current_time = time.time()
-                if current_time - self.last_ctrl_time < 0.4:
+                # 0.4 सेकंड के अंदर दो बार दबाने पर Clear
+                if current_time - self.last_alt_time < 0.4:
                     self.signals.clear_signal.emit()
-                    self.last_ctrl_time = 0
+                    self.last_alt_time = 0 # Reset
                 else:
                     self.signals.toggle_signal.emit()
-                    self.last_ctrl_time = current_time
+                    self.last_alt_time = current_time
             
-            elif hasattr(key, 'char'):
-                # Size Controls
+            # Size and Color Controls
+            elif hasattr(key, 'char') and key.char is not None:
                 if key.char == '=': self.signals.size_up_signal.emit()
                 elif key.char == '-': self.signals.size_down_signal.emit()
-                # Color Controls
                 elif key.char.lower() == 'r': self.signals.color_signal.emit(QColor(255, 0, 0))
                 elif key.char.lower() == 'b': self.signals.color_signal.emit(QColor(0, 0, 255))
                 elif key.char.lower() == 'y': self.signals.color_signal.emit(QColor(255, 255, 0))
             
+            # Exit App (Esc)
             elif key == keyboard.Key.esc:
                 self.signals.exit_signal.emit()
         except Exception: pass
@@ -92,7 +98,7 @@ class ScreenPen(QWidget):
         self.lines = []
         self.current_line = []
         self.update()
-        print("Screen Cleared!")
+        print("Screen Cleared by Double ALT!")
 
     def close_app(self):
         self.listener.stop()
@@ -100,25 +106,23 @@ class ScreenPen(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.HighQualityAntialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         
         if self.pen_active:
             painter.fillRect(self.rect(), QBrush(QColor(0, 0, 0, 1))) 
 
-        # पुरानी लाइन्स ड्रॉ करना (उनके अपने रंग और मोटाई के साथ)
         for points, color, width in self.lines:
             if len(points) > 1:
                 pen = QPen(color, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
                 painter.setPen(pen)
-                for i in range(len(points) - 1):
-                    painter.drawLine(points[i], points[i+1])
+                painter.drawPolyline(*points)
         
-        # वर्तमान लाइन ड्रॉ करना
         if self.current_line and len(self.current_line) > 1:
             pen = QPen(self.current_color, self.pen_width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             painter.setPen(pen)
-            for i in range(len(self.current_line) - 1):
-                painter.drawLine(self.current_line[i], self.current_line[i+1])
+            painter.drawPolyline(*self.current_line)
 
     def mousePressEvent(self, event):
         if self.pen_active and event.button() == Qt.LeftButton:
@@ -133,7 +137,6 @@ class ScreenPen(QWidget):
     def mouseReleaseEvent(self, event):
         if self.pen_active and event.button() == Qt.LeftButton:
             if self.current_line:
-                # लाइन डेटा के साथ उसका रंग और चौड़ाई भी सेव करें
                 self.lines.append((self.current_line, self.current_color, self.pen_width))
                 self.current_line = []
             self.update()
@@ -141,6 +144,10 @@ class ScreenPen(QWidget):
 if __name__ == '__main__':
     app = QApplication(sys.argv)
     pen = ScreenPen()
-    print("🎨 MULTI-COLOR PEN READY:")
-    print("Keys: R (Red), B (Blue), Y (Yellow)")
+    print("🎨 ALL-ALT PEN READY:")
+    print("- Single Alt : Toggle Pen")
+    print("- Double Alt : Clear Screen")
+    print("- R/B/Y      : Colors")
+    print("- = / -      : Size")
+    print("- Esc        : Exit")
     sys.exit(app.exec_())
